@@ -18,6 +18,7 @@ class GamepadInputHandler(
     private val stateRef = AtomicReference(GamepadFrame())
     /** On-screen controls; merged over the physical pad so both can be used at once. */
     private val virtualRef = AtomicReference(GamepadFrame())
+    private val keyboardRef = AtomicReference(GamepadFrame())
     @Volatile
     private var chordTriggered = false
     @Volatile
@@ -27,7 +28,7 @@ class GamepadInputHandler(
         onStateChanged = listener
     }
 
-    fun snapshot(): GamepadFrame = merge(stateRef.get(), virtualRef.get())
+    fun snapshot(): GamepadFrame = merge(merge(stateRef.get(), virtualRef.get()), keyboardRef.get())
 
     fun setVirtualState(frame: GamepadFrame) {
         virtualRef.set(frame)
@@ -36,6 +37,16 @@ class GamepadInputHandler(
 
     fun clearVirtualState() {
         virtualRef.set(GamepadFrame())
+        onStateChanged?.invoke(snapshot(), true)
+    }
+
+    fun setKeyboardState(frame: GamepadFrame) {
+        keyboardRef.set(frame)
+        onStateChanged?.invoke(snapshot(), true)
+    }
+
+    fun clearKeyboardState() {
+        keyboardRef.set(GamepadFrame())
         onStateChanged?.invoke(snapshot(), true)
     }
 

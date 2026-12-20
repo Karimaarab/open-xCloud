@@ -339,6 +339,7 @@ class StreamActivity : AppCompatActivity() {
         val path = sessionPath
         sessionPath = null
         inputHandler.clearVirtualState()
+        inputHandler.clearKeyboardState()
         Diagnostics.event("stream activity destroyed")
         stopVideoSink()
         webrtcClient?.close()
@@ -808,6 +809,55 @@ class StreamActivity : AppCompatActivity() {
         }
     }
 
+    // ---- On-screen keyboard overlay ------------------------------------------------------
+    private var keyboardOverlay: KeyboardOverlayView? = null
+    private val keyboardScalePercent = 100
+    private val keyboardOpacityPercent = 85
+
+    private fun showKeyboardOverlay(show: Boolean) {
+        keyboardOverlay?.let { runCatching { rootView.removeView(it) } }
+        keyboardOverlay = null
+        inputHandler.clearKeyboardState()
+        if (show) {
+            val view = KeyboardOverlayView(
+                this,
+                scalePercent = keyboardScalePercent,
+                opacityPercent = keyboardOpacityPercent,
+                tint = settings.padTint,
+                onFrame = { frame -> inputHandler.setKeyboardState(frame) },
+                onHide = {
+                    rootView.post {
+                        showKeyboardOverlay(false)
+                        if (::sessionMenuOverlay.isInitialized &&
+                            sessionMenuOverlay.visibility == View.VISIBLE
+                        ) {
+                            rebuildSessionMenu()
+                        }
+                    }
+                },
+            )
+            view.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            rootView.addView(view)
+            keyboardOverlay = view
+            if (::sessionPill.isInitialized) sessionPill.bringToFront()
+            if (::sessionMenuOverlay.isInitialized) sessionMenuOverlay.bringToFront()
+            menuOverlay.bringToFront()
+            confirmOverlay.bringToFront()
+        }
+        if (::touchControls.isInitialized) {
+            if (show) {
+                touchControls.visibility = View.GONE
+                inputHandler.clearVirtualState()
+            } else if (settings.padShow != "OFF") {
+                touchControls.visibility = View.VISIBLE
+            }
+        }
+        Diagnostics.event("on-screen keyboard: " + (if (show) "shown" else "hidden"))
+    }
+
     private fun buildTouchPad() {
         if (::touchControls.isInitialized) runCatching { rootView.removeView(touchControls) }
         touchControls = TouchControlsView(
@@ -1086,6 +1136,10 @@ class StreamActivity : AppCompatActivity() {
                         settings.padPreset = next.name
                         settings.touchPadLayout = ""
                         redrawPad()
+                        rebuildSessionMenu()
+                    },
+                    Triple(R.drawable.ic_pad, "Keyboard", keyboardOverlay != null) to {
+                        showKeyboardOverlay(keyboardOverlay == null)
                         rebuildSessionMenu()
                     },
                 ),
