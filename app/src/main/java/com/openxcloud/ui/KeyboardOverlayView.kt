@@ -448,8 +448,7 @@ class KeyboardOverlayView(
         alpha = opacityPct / 100f
         invalidate()
     }
-
-    // ------------------------------------------------------------------ drawing
+        // ------------------------------------------------------------------ drawing
 
     override fun onDraw(canvas: Canvas) {
         val u = unit()
@@ -550,4 +549,451 @@ class KeyboardOverlayView(
         var cx = tb.left + tb.width() * iconX[0]
         for (ox in floatArrayOf(-ir * 0.45f, ir * 0.45f)) {
             for (oy in floatArrayOf(-ir * 0.8f, 0f, ir * 0.8f)) {
-                canvas.drawCircle(cx + ox, rowY + oy, ir * 0.18f,
+                canvas.drawCircle(cx + ox, rowY + oy, ir * 0.18f, glyphFill)
+            }
+        }
+        // 1: cancel
+        cx = tb.left + tb.width() * iconX[1]
+        canvas.drawLine(cx - ir, rowY - ir, cx + ir, rowY + ir, glyph)
+        canvas.drawLine(cx - ir, rowY + ir, cx + ir, rowY - ir, glyph)
+        // 2: reset to default
+        cx = tb.left + tb.width() * iconX[2]
+        arrowArc(canvas, cx, rowY, ir, -60f, 300f)
+        // 3: undo
+        cx = tb.left + tb.width() * iconX[3]
+        arrowArc(canvas, cx, rowY, ir, -20f, -220f)
+        // 4: settings sliders
+        cx = tb.left + tb.width() * iconX[4]
+        for (k in -1..1) {
+            val yy = rowY + k * ir * 0.8f
+            canvas.drawLine(cx - ir, yy, cx + ir, yy, glyph)
+            canvas.drawCircle(cx + k * ir * 0.45f, yy, ir * 0.24f, glyphFill)
+        }
+        // 5: Save pill
+        val sx = tb.left + tb.width() * 0.857f
+        val pill = RectF(sx - tb.width() * 0.1215f, rowY - tb.height() * 0.195f, sx + tb.width() * 0.1215f, rowY + tb.height() * 0.195f)
+        canvas.drawRoundRect(pill, pill.height() / 2f, pill.height() / 2f, saveFill)
+        val ck = pill.height() * 0.17f
+        val ckx = pill.left + pill.width() * 0.26f
+        darkStroke.strokeWidth = max(3f, pill.height() * 0.07f)
+        canvas.drawLine(ckx - ck, rowY, ckx - ck * 0.3f, rowY + ck * 0.7f, darkStroke)
+        canvas.drawLine(ckx - ck * 0.3f, rowY + ck * 0.7f, ckx + ck, rowY - ck * 0.7f, darkStroke)
+        darkText.textSize = pill.height() * 0.46f
+        canvas.drawText("Save", pill.left + pill.width() * 0.63f, rowY - (darkText.descent() + darkText.ascent()) / 2f, darkText)
+
+        // Hint text
+        var hs = tb.height() * 0.125f
+        hint.textSize = hs
+        val line1 = "Tap a button to customize it. Drag to move"
+        val maxW = tb.width() * 0.92f
+        val w1 = hint.measureText(line1)
+        if (w1 > maxW) {
+            hs *= maxW / w1
+            hint.textSize = hs
+        }
+        val hx = tb.left + tb.width() * 0.045f
+        canvas.drawText(line1, hx, tb.top + tb.height() * 0.68f, hint)
+        canvas.drawText("controls.", hx, tb.top + tb.height() * 0.88f, hint)
+    }
+
+    private fun drawAddButton(canvas: Canvas) {
+        val r = addRect()
+        canvas.drawRoundRect(r, r.height() / 2f, r.height() / 2f, addFill)
+        text.textSize = r.height() * 0.36f
+        val old = text.color
+        text.color = Color.WHITE
+        canvas.drawText("Add button", r.centerX(), r.centerY() - (text.descent() + text.ascent()) / 2f, text)
+        text.color = old
+    }
+        // ------------------------------------------------------------------ touch
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                val i = event.actionIndex
+                down(event.getPointerId(i), event.getX(i), event.getY(i))
+            }
+            MotionEvent.ACTION_MOVE -> {
+                for (i in 0 until event.pointerCount) {
+                    move(event.getPointerId(i), event.getX(i), event.getY(i))
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val i = event.actionIndex
+                up(event.getPointerId(i), event.getX(i), event.getY(i), false)
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                val ids = ArrayList(touches.keys)
+                for (id in ids) up(id, 0f, 0f, true)
+            }
+        }
+        emit()
+        invalidate()
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    private fun down(id: Int, x: Float, y: Float) {
+        val t = if (editMode) editDown(x, y) else playDown(x, y)
+        t.lastX = x
+        t.lastY = y
+        t.downX = x
+        t.downY = y
+        touches[id] = t
+    }
+
+    private fun playDown(x: Float, y: Float): Touch {
+        val c = hit(x, y)
+        if (c != null) {
+            if (c.type == T_GEAR) {
+                enterEdit()
+                return Touch(TK_NONE, null)
+            }
+            if (c.type == T_HIDE) {
+                onHide()
+                return Touch(TK_NONE, null)
+            }
+            if (c.type == T_KEY) {
+                held.add(c.id)
+                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                return Touch(TK_KEY, c.id)
+            }
+            if (c.type == T_STICK) {
+                stickCtlId = c.id
+                updateStick(c, x, y)
+                return Touch(TK_STICK, c.id)
+            }
+        }
+        // A look pad or empty screen: drag to look around.
+        if (lookActive) return Touch(TK_NONE, null)
+        lookActive = true
+        return Touch(TK_LOOK, null)
+    }
+
+    private fun editDown(x: Float, y: Float): Touch {
+        val item = toolbarItemAt(x, y)
+        if (item >= 0) {
+            val t = Touch(TK_TOOLBAR, null)
+            t.toolbarItem = item
+            return t
+        }
+        val c = hit(x, y)
+        if (c != null) {
+            val t = Touch(TK_DRAG, c.id)
+            t.offX = width * c.x - x
+            t.offY = height * c.y - y
+            return t
+        }
+        return Touch(TK_NONE, null)
+    }
+
+    private fun move(id: Int, x: Float, y: Float) {
+        val t = touches[id] ?: return
+        if (editMode) {
+            editMove(t, x, y)
+        } else if (t.kind == TK_STICK) {
+            val c = controls.firstOrNull { it.id == t.ctlId }
+            if (c != null) updateStick(c, x, y)
+        } else if (t.kind == TK_LOOK) {
+            val dx = x - t.lastX
+            val dy = y - t.lastY
+            if (dx != 0f || dy != 0f) {
+                val gain = 0.25f * (lookPct / 100f) / resources.displayMetrics.density
+                lookX = (dx * gain).coerceIn(-1f, 1f)
+                lookY = (dy * gain).coerceIn(-1f, 1f)
+                removeCallbacks(lookDecay)
+                postDelayed(lookDecay, 45)
+            }
+        }
+        t.lastX = x
+        t.lastY = y
+    }
+
+    private fun editMove(t: Touch, x: Float, y: Float) {
+        if (t.kind == TK_DRAG) {
+            if (!t.moved && hypot(x - t.downX, y - t.downY) > dp(8f)) {
+                t.moved = true
+                pushUndo()
+            }
+            if (t.moved) {
+                val c = controls.firstOrNull { it.id == t.ctlId }
+                if (c != null) {
+                    c.x = ((x + t.offX) / width).coerceIn(0.02f, 0.98f)
+                    c.y = ((y + t.offY) / height).coerceIn(0.03f, 0.97f)
+                }
+            }
+        } else if (t.kind == TK_TOOLBAR && t.toolbarItem == 0) {
+            tbDx += x - t.lastX
+            tbDy += y - t.lastY
+            val tb = toolbarRect()
+            if (tb.left < 0f) tbDx -= tb.left
+            if (tb.right > width) tbDx -= tb.right - width
+            if (tb.top < 0f) tbDy -= tb.top
+            if (tb.bottom > height) tbDy -= tb.bottom - height
+        }
+    }
+
+    private fun up(id: Int, x: Float, y: Float, cancelled: Boolean) {
+        val t = touches.remove(id) ?: return
+        if (editMode) {
+            if (cancelled) return
+            if (t.kind == TK_DRAG && !t.moved) {
+                val c = controls.firstOrNull { it.id == t.ctlId }
+                if (c != null) showCustomize(c)
+            } else if (t.kind == TK_TOOLBAR && toolbarItemAt(x, y) == t.toolbarItem) {
+                toolbarAction(t.toolbarItem)
+            }
+            return
+        }
+        when (t.kind) {
+            TK_KEY -> {
+                val k = t.ctlId
+                if (k != null) held.remove(k)
+            }
+            TK_STICK -> {
+                stickX = 0f
+                stickY = 0f
+                stickCtlId = null
+            }
+            TK_LOOK -> {
+                lookActive = false
+                lookX = 0f
+                lookY = 0f
+                removeCallbacks(lookDecay)
+            }
+        }
+    }
+
+    private fun updateStick(c: Ctl, x: Float, y: Float) {
+        val r = rectOf(c)
+        val cx = r.centerX()
+        val cy = r.centerY() + r.height() * 0.06f
+        val ringR = r.width() * 0.40f
+        var dx = (x - cx) / ringR
+        var dy = (y - cy) / ringR
+        val len = hypot(dx, dy)
+        if (len > 1f) {
+            dx /= len
+            dy /= len
+        }
+        stickX = dx
+        stickY = dy
+    }
+
+    // ------------------------------------------------------------------ editor actions
+
+    private fun toolbarAction(item: Int) {
+        when (item) {
+            1 -> {
+                controls = try {
+                    fromJson(editBackup)
+                } catch (e: Exception) {
+                    defaultLayout()
+                }
+                exitEdit()
+            }
+            2 -> confirm("Reset all buttons to the default layout?") {
+                pushUndo()
+                controls = defaultLayout()
+                invalidate()
+            }
+            3 -> {
+                if (undo.isNotEmpty()) {
+                    val s = undo.removeAt(undo.size - 1)
+                    controls = try {
+                        fromJson(s)
+                    } catch (e: Exception) {
+                        controls
+                    }
+                }
+            }
+            4 -> showSettings()
+            5 -> {
+                saveLayout()
+                exitEdit()
+            }
+            6 -> {
+                pushUndo()
+                val c = Ctl("k" + System.currentTimeMillis(), T_KEY, "?", PadAction.A, 0.5f, 0.45f, 1f, 1f)
+                controls.add(c)
+                showCustomize(c)
+            }
+        }
+    }
+
+    private fun confirm(message: String, onYes: () -> Unit) {
+        AlertDialog.Builder(context)
+            .setMessage(message)
+            .setPositiveButton("Yes") { _, _ -> onYes() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun addSlider(box: LinearLayout, title: String, lo: Int, hi: Int, value: Int, onChange: (Int) -> Unit) {
+        val tv = TextView(context)
+        tv.text = "$title: $value"
+        val sb = SeekBar(context)
+        sb.max = hi - lo
+        sb.progress = (value - lo).coerceIn(0, hi - lo)
+        sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                val v = p + lo
+                tv.text = "$title: $v"
+                onChange(v)
+            }
+
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+
+            override fun onStopTrackingTouch(s: SeekBar?) {}
+        })
+        box.addView(tv)
+        box.addView(sb)
+    }
+
+    private fun newBox(): LinearLayout {
+        val box = LinearLayout(context)
+        box.orientation = LinearLayout.VERTICAL
+        val pad = dp(18f).toInt()
+        box.setPadding(pad, pad / 2, pad, 0)
+        return box
+    }
+
+    private fun showSettings() {
+        val box = newBox()
+        addSlider(box, "Button size %", 40, 200, sizePct) {
+            sizePct = it
+            invalidate()
+        }
+        addSlider(box, "Opacity %", 20, 100, opacityPct) { opacityPct = it }
+        addSlider(box, "Look sensitivity %", 30, 300, lookPct) { lookPct = it }
+        AlertDialog.Builder(context)
+            .setTitle("Settings")
+            .setView(box)
+            .setPositiveButton("Done", null)
+            .setOnDismissListener { saveSettings() }
+            .show()
+    }
+
+    private fun showCustomize(c: Ctl) {
+        val box = newBox()
+        val isKey = c.type == T_KEY
+        var labelEdit: EditText? = null
+        var spinner: Spinner? = null
+        val choices: List<PadAction?> = listOf<PadAction?>(null) + PadAction.values().toList()
+        if (isKey) {
+            val lt = TextView(context)
+            lt.text = "Label"
+            box.addView(lt)
+            val le = EditText(context)
+            le.setText(c.label)
+            le.inputType = InputType.TYPE_CLASS_TEXT
+            le.setSingleLine()
+            box.addView(le)
+            labelEdit = le
+            val at = TextView(context)
+            at.text = "Xbox button"
+            box.addView(at)
+            val sp = Spinner(context)
+            val names = choices.map { if (it == null) "None" else actionName(it) }
+            sp.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, names)
+            sp.setSelection(max(0, choices.indexOf(c.action)))
+            box.addView(sp)
+            spinner = sp
+        }
+        var newSize = (c.w * 100f).toInt().coerceIn(30, 300)
+        addSlider(box, "Size %", 30, 300, newSize) { newSize = it }
+
+        val le = labelEdit
+        val sp = spinner
+        AlertDialog.Builder(context)
+            .setTitle("Edit button")
+            .setView(box)
+            .setPositiveButton("OK") { _, _ ->
+                pushUndo()
+                if (le != null) {
+                    val s = le.text.toString().trim()
+                    if (s.isNotEmpty()) c.label = s.take(8)
+                }
+                if (sp != null) c.action = choices[sp.selectedItemPosition]
+                val target = newSize / 100f
+                if (c.w > 0f) {
+                    val factor = target / c.w
+                    c.w = target
+                    c.h = c.h * factor
+                }
+                invalidate()
+            }
+            .setNeutralButton("Delete") { _, _ ->
+                pushUndo()
+                controls.remove(c)
+                invalidate()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ------------------------------------------------------------------ output
+
+    private fun emit() {
+        val frame = buildFrame()
+        if (frame != lastFrame) {
+            lastFrame = frame
+            onFrame(frame)
+        }
+    }
+
+    private fun buildFrame(): GamepadFrame {
+        val actions = HashSet<PadAction>()
+        for (id in held) {
+            val a = controls.firstOrNull { it.id == id }?.action
+            if (a != null) actions.add(a)
+        }
+        fun on(a: PadAction) = actions.contains(a)
+
+        var lx = (if (on(PadAction.STICK_RIGHT)) 1f else 0f) - (if (on(PadAction.STICK_LEFT)) 1f else 0f)
+        var ly = (if (on(PadAction.STICK_DOWN)) 1f else 0f) - (if (on(PadAction.STICK_UP)) 1f else 0f)
+        if (lx != 0f && ly != 0f) {
+            lx *= 0.7071f
+            ly *= 0.7071f
+        }
+        if (stickX != 0f || stickY != 0f) {
+            lx = stickX
+            ly = stickY
+        }
+        var kx = (if (on(PadAction.RSTICK_RIGHT)) 1f else 0f) - (if (on(PadAction.RSTICK_LEFT)) 1f else 0f)
+        var ky = (if (on(PadAction.RSTICK_DOWN)) 1f else 0f) - (if (on(PadAction.RSTICK_UP)) 1f else 0f)
+        if (kx != 0f && ky != 0f) {
+            kx *= 0.7071f
+            ky *= 0.7071f
+        }
+
+        return GamepadFrame(
+            menu = on(PadAction.MENU),
+            view = on(PadAction.VIEW),
+            a = on(PadAction.A),
+            b = on(PadAction.B),
+            x = on(PadAction.X),
+            y = on(PadAction.Y),
+            dpadUp = on(PadAction.DPAD_UP),
+            dpadDown = on(PadAction.DPAD_DOWN),
+            dpadLeft = on(PadAction.DPAD_LEFT),
+            dpadRight = on(PadAction.DPAD_RIGHT),
+            leftShoulder = on(PadAction.LB),
+            rightShoulder = on(PadAction.RB),
+            leftThumb = on(PadAction.L3),
+            rightThumb = on(PadAction.R3),
+            // Android convention: down = +1 (the serializer flips it for xCloud).
+            leftThumbX = lx,
+            leftThumbY = ly,
+            rightThumbX = if (lookX != 0f) lookX else kx,
+            rightThumbY = if (lookY != 0f) lookY else ky,
+            leftTrigger = if (on(PadAction.LT)) 1f else 0f,
+            rightTrigger = if (on(PadAction.RT)) 1f else 0f,
+        )
+    }
+}
