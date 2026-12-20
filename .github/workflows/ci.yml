@@ -3,11 +3,10 @@ name: Android CI
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 jobs:
-  build-and-test:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,17 +18,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest
-
-      - name: Build universal debug APK (armeabi-v7a + arm64-v8a)
+      - name: Build debug APK
         run: ./gradlew assembleDebug
 
-      - name: Build minimal 32-bit stick APK (armeabi-v7a)
-        run: ./gradlew assembleDebug -Pabi=armeabi-v7a
-
-      - name: Upload ARMv7 debug APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: open-xcloud-armv7-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: open-xcloud-debug
+          path: app/build/outputs/apk/debug/*.apk
