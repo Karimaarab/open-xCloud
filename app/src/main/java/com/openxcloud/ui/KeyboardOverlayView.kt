@@ -8,13 +8,20 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
@@ -62,9 +69,13 @@ private class Ctl(
     var y: Float,
     var w: Float,
     var h: Float,
+    var key: String = "",
+    var aim: Boolean = false,
+    var sens: Int = 100,
 )
 
 private class Touch(val kind: Int, val ctlId: String?) {
+    var aim = false
     var lastX = 0f
     var lastY = 0f
     var downX = 0f
@@ -74,6 +85,98 @@ private class Touch(val kind: Int, val ctlId: String?) {
     var moved = false
     var toolbarItem = -1
 }
+
+private class KeyDef(
+    val id: String,
+    val label: String,
+    val abbr: String,
+    val group: String,
+    val emu: PadAction?,
+)
+
+private fun buildKeyDefs(): List<KeyDef> {
+    val l = ArrayList<KeyDef>()
+    fun add(id: String, label: String, abbr: String, group: String, emu: PadAction?) {
+        l.add(KeyDef(id, label, abbr, group, emu))
+    }
+    add("MOUSE1", "Mouse 1 (left click)", "M1", "Mouse", PadAction.RT)
+    add("MOUSE2", "Mouse 2 (right click)", "M2", "Mouse", PadAction.LT)
+    add("MOUSE3", "Mouse 3 (middle click)", "M3", "Mouse", PadAction.R3)
+    add("MOUSE4", "Mouse 4 (side back)", "M4", "Mouse", PadAction.LB)
+    add("MOUSE5", "Mouse 5 (side forward)", "M5", "Mouse", PadAction.RB)
+    add("WHEELUP", "Mouse wheel up", "Wh+", "Mouse", PadAction.DPAD_UP)
+    add("WHEELDOWN", "Mouse wheel down", "Wh-", "Mouse", PadAction.DPAD_DOWN)
+    val letterEmu = mapOf(
+        "W" to PadAction.STICK_UP, "A" to PadAction.STICK_LEFT,
+        "S" to PadAction.STICK_DOWN, "D" to PadAction.STICK_RIGHT,
+        "E" to PadAction.X, "Q" to PadAction.Y, "R" to PadAction.X,
+        "F" to PadAction.B, "C" to PadAction.B, "V" to PadAction.R3,
+        "G" to PadAction.LB, "X" to PadAction.RB, "Z" to PadAction.LB,
+        "T" to PadAction.Y, "B" to PadAction.RB, "I" to PadAction.VIEW,
+        "M" to PadAction.VIEW,
+    )
+    for (ch in 'A'..'Z') {
+        val n = ch.toString()
+        add(n, "Key " + n, n, "Letters", letterEmu[n])
+    }
+    for (ch in "1234567890") {
+        val n = ch.toString()
+        val e = when (n) {
+            "1" -> PadAction.DPAD_UP
+            "2" -> PadAction.DPAD_RIGHT
+            "3" -> PadAction.DPAD_DOWN
+            "4" -> PadAction.DPAD_LEFT
+            else -> null
+        }
+        add("D" + n, "Key " + n, n, "Numbers", e)
+    }
+    for (i in 1..12) add("F" + i, "F" + i, "F" + i, "Function", null)
+    add("ESC", "Esc", "Esc", "Special", PadAction.MENU)
+    add("TAB", "Tab", "Tab", "Special", PadAction.VIEW)
+    add("CAPS", "Caps Lock", "Caps", "Special", null)
+    add("SHIFT_L", "Left Shift", "Shift", "Special", PadAction.L3)
+    add("SHIFT_R", "Right Shift", "RShift", "Special", PadAction.L3)
+    add("CTRL_L", "Left Ctrl", "Ctrl", "Special", PadAction.B)
+    add("CTRL_R", "Right Ctrl", "RCtrl", "Special", PadAction.B)
+    add("ALT_L", "Left Alt", "Alt", "Special", null)
+    add("ALT_R", "Right Alt", "RAlt", "Special", null)
+    add("SPACE", "Space", "Space", "Special", PadAction.A)
+    add("ENTER", "Enter", "Enter", "Special", PadAction.A)
+    add("BACKSPACE", "Backspace", "Back", "Special", PadAction.B)
+    add("DELETE", "Delete", "Del", "Special", null)
+    add("INSERT", "Insert", "Ins", "Special", null)
+    add("HOME", "Home", "Home", "Special", null)
+    add("END", "End", "End", "Special", null)
+    add("PAGEUP", "Page Up", "PgUp", "Special", null)
+    add("PAGEDOWN", "Page Down", "PgDn", "Special", null)
+    add("UP", "Arrow up", "Up", "Arrows", PadAction.DPAD_UP)
+    add("DOWN", "Arrow down", "Down", "Arrows", PadAction.DPAD_DOWN)
+    add("LEFT", "Arrow left", "Left", "Arrows", PadAction.DPAD_LEFT)
+    add("RIGHT", "Arrow right", "Right", "Arrows", PadAction.DPAD_RIGHT)
+    add("GRAVE", "` (backquote)", "`", "Symbols", null)
+    add("MINUS", "- (minus)", "-", "Symbols", null)
+    add("EQUALS", "= (equals)", "=", "Symbols", null)
+    add("LBRACKET", "[ (left bracket)", "[", "Symbols", null)
+    add("RBRACKET", "] (right bracket)", "]", "Symbols", null)
+    add("BACKSLASH", "\\ (backslash)", "\\", "Symbols", null)
+    add("SEMICOLON", "; (semicolon)", ";", "Symbols", null)
+    add("APOSTROPHE", "' (apostrophe)", "'", "Symbols", null)
+    add("COMMA", ", (comma)", ",", "Symbols", null)
+    add("PERIOD", ". (period)", ".", "Symbols", null)
+    add("SLASH", "/ (slash)", "/", "Symbols", null)
+    for (i in 0..9) add("NUM" + i, "Numpad " + i, "N" + i, "Numpad", null)
+    add("NUMADD", "Numpad +", "N+", "Numpad", null)
+    add("NUMSUB", "Numpad -", "N-", "Numpad", null)
+    add("NUMMUL", "Numpad *", "N*", "Numpad", null)
+    add("NUMDIV", "Numpad /", "N/", "Numpad", null)
+    add("NUMDOT", "Numpad .", "N.", "Numpad", null)
+    add("NUMENTER", "Numpad Enter", "NEnt", "Numpad", null)
+    return l
+}
+
+private val KEYDEFS: List<KeyDef> = buildKeyDefs()
+
+private fun keyLabel(id: String): String = KEYDEFS.firstOrNull { it.id == id }?.label ?: id
 
 private fun actionName(a: PadAction): String = when (a) {
     PadAction.STICK_UP -> "Left stick up (W)"
@@ -141,6 +244,11 @@ class KeyboardOverlayView(
     private var lookX = 0f
     private var lookY = 0f
     private var lastFrame = GamepadFrame()
+
+    /** Hook for real keyboard/mouse output: called with the key id (for example W or MOUSE1) and pressed true/false. */
+    var kbmSink: ((String, Boolean) -> Unit)? = null
+    private var lastTapId = ""
+    private var lastTapTime = 0L
 
     private val iconX = floatArrayOf(0.054f, 0.177f, 0.334f, 0.490f, 0.647f)
 
@@ -235,7 +343,10 @@ class KeyboardOverlayView(
 
     // ------------------------------------------------------------------ layout storage
 
-    private fun defaultLayout(): MutableList<Ctl> {
+    /** The screen starts empty: the gear button is the only control, everything else is added by you. */
+    private fun defaultLayout(): MutableList<Ctl> = ArrayList()
+
+    private fun sampleLayout(): MutableList<Ctl> {
         val l = ArrayList<Ctl>()
         fun key(id: String, label: String, a: PadAction, x: Float, y: Float, s: Float = 1f) {
             l.add(Ctl(id, T_KEY, label, a, x, y, s, s))
@@ -290,6 +401,9 @@ class KeyboardOverlayView(
             o.put("y", c.y.toDouble())
             o.put("w", c.w.toDouble())
             o.put("h", c.h.toDouble())
+            o.put("key", c.key)
+            o.put("aim", c.aim)
+            o.put("sens", c.sens)
             arr.put(o)
         }
         return arr.toString()
@@ -312,6 +426,9 @@ class KeyboardOverlayView(
                     o.getDouble("y").toFloat(),
                     o.getDouble("w").toFloat(),
                     o.getDouble("h").toFloat(),
+                    o.optString("key", ""),
+                    o.optBoolean("aim", false),
+                    o.optInt("sens", 100),
                 ),
             )
         }
@@ -319,7 +436,7 @@ class KeyboardOverlayView(
     }
 
     private fun loadLayout(): MutableList<Ctl> {
-        val s = prefs.getString("layout", null) ?: return defaultLayout()
+        val s = prefs.getString("layout3", null) ?: return defaultLayout()
         return try {
             fromJson(s)
         } catch (e: Exception) {
@@ -328,7 +445,7 @@ class KeyboardOverlayView(
     }
 
     private fun saveLayout() {
-        prefs.edit().putString("layout", toJson(controls)).apply()
+        prefs.edit().putString("layout3", toJson(controls)).apply()
     }
 
     private fun saveSettings() {
@@ -448,7 +565,8 @@ class KeyboardOverlayView(
         alpha = opacityPct / 100f
         invalidate()
     }
-        // ------------------------------------------------------------------ drawing
+
+    // ------------------------------------------------------------------ drawing
 
     override fun onDraw(canvas: Canvas) {
         val u = unit()
@@ -459,6 +577,10 @@ class KeyboardOverlayView(
         } else {
             drawCtl(canvas, gear, u)
             drawCtl(canvas, hideBtn, u)
+            if (controls.isEmpty()) {
+                text.textSize = u * 0.28f
+                canvas.drawText("Tap the gear to add buttons", width * 0.5f, height * 0.27f + u * 0.75f, text)
+            }
         }
     }
 
@@ -467,6 +589,7 @@ class KeyboardOverlayView(
         val rad = min(r.width(), r.height()) * 0.24f
         canvas.drawRoundRect(r, rad, rad, plate)
         if (held.contains(c.id)) canvas.drawRoundRect(r, rad, rad, pressedFill)
+        if (editMode && c.id == lastTapId) canvas.drawRoundRect(r, rad, rad, pressedFill)
         canvas.drawRoundRect(r, rad, rad, if (editMode) editEdge else edge)
         when (c.type) {
             T_STICK -> drawStick(canvas, c, r)
@@ -584,7 +707,7 @@ class KeyboardOverlayView(
         // Hint text
         var hs = tb.height() * 0.125f
         hint.textSize = hs
-        val line1 = "Tap a button to customize it. Drag to move"
+        val line1 = "Double-tap a button to edit it. Drag to move"
         val maxW = tb.width() * 0.92f
         val w1 = hint.measureText(line1)
         if (w1 > maxW) {
@@ -605,7 +728,8 @@ class KeyboardOverlayView(
         canvas.drawText("Add button", r.centerX(), r.centerY() - (text.descent() + text.ascent()) / 2f, text)
         text.color = old
     }
-        // ------------------------------------------------------------------ touch
+
+    // ------------------------------------------------------------------ touch
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -661,7 +785,10 @@ class KeyboardOverlayView(
             if (c.type == T_KEY) {
                 held.add(c.id)
                 performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                return Touch(TK_KEY, c.id)
+                if (c.key.isNotEmpty()) kbmSink?.invoke(c.key, true)
+                val kt = Touch(TK_KEY, c.id)
+                kt.aim = c.aim
+                return kt
             }
             if (c.type == T_STICK) {
                 stickCtlId = c.id
@@ -672,7 +799,7 @@ class KeyboardOverlayView(
         // A look pad or empty screen: drag to look around.
         if (lookActive) return Touch(TK_NONE, null)
         lookActive = true
-        return Touch(TK_LOOK, null)
+        return Touch(TK_LOOK, if (c != null && c.type == T_LOOK) c.id else null)
     }
 
     private fun editDown(x: Float, y: Float): Touch {
@@ -699,19 +826,24 @@ class KeyboardOverlayView(
         } else if (t.kind == TK_STICK) {
             val c = controls.firstOrNull { it.id == t.ctlId }
             if (c != null) updateStick(c, x, y)
-        } else if (t.kind == TK_LOOK) {
-            val dx = x - t.lastX
-            val dy = y - t.lastY
-            if (dx != 0f || dy != 0f) {
-                val gain = 0.25f * (lookPct / 100f) / resources.displayMetrics.density
-                lookX = (dx * gain).coerceIn(-1f, 1f)
-                lookY = (dy * gain).coerceIn(-1f, 1f)
-                removeCallbacks(lookDecay)
-                postDelayed(lookDecay, 45)
-            }
+        } else if (t.kind == TK_LOOK || (t.kind == TK_KEY && t.aim)) {
+            applyLook(t, x, y)
         }
         t.lastX = x
         t.lastY = y
+    }
+
+    private fun applyLook(t: Touch, x: Float, y: Float) {
+        val dx = x - t.lastX
+        val dy = y - t.lastY
+        if (dx != 0f || dy != 0f) {
+            val own = controls.firstOrNull { it.id == t.ctlId }?.sens ?: 100
+            val gain = 0.25f * (lookPct / 100f) * (own / 100f) / resources.displayMetrics.density
+            lookX = (dx * gain).coerceIn(-1f, 1f)
+            lookY = (dy * gain).coerceIn(-1f, 1f)
+            removeCallbacks(lookDecay)
+            postDelayed(lookDecay, 45)
+        }
     }
 
     private fun editMove(t: Touch, x: Float, y: Float) {
@@ -744,7 +876,16 @@ class KeyboardOverlayView(
             if (cancelled) return
             if (t.kind == TK_DRAG && !t.moved) {
                 val c = controls.firstOrNull { it.id == t.ctlId }
-                if (c != null) showCustomize(c)
+                if (c != null) {
+                    val now = System.currentTimeMillis()
+                    if (lastTapId == c.id && now - lastTapTime < 450) {
+                        lastTapId = ""
+                        showCustomize(c)
+                    } else {
+                        lastTapId = c.id
+                        lastTapTime = now
+                    }
+                }
             } else if (t.kind == TK_TOOLBAR && toolbarItemAt(x, y) == t.toolbarItem) {
                 toolbarAction(t.toolbarItem)
             }
@@ -753,7 +894,16 @@ class KeyboardOverlayView(
         when (t.kind) {
             TK_KEY -> {
                 val k = t.ctlId
-                if (k != null) held.remove(k)
+                if (k != null) {
+                    held.remove(k)
+                    val kc = controls.firstOrNull { it.id == k }
+                    if (kc != null && kc.key.isNotEmpty()) kbmSink?.invoke(kc.key, false)
+                    if (t.aim) {
+                        lookX = 0f
+                        lookY = 0f
+                        removeCallbacks(lookDecay)
+                    }
+                }
             }
             TK_STICK -> {
                 stickX = 0f
@@ -797,11 +947,7 @@ class KeyboardOverlayView(
                 }
                 exitEdit()
             }
-            2 -> confirm("Reset all buttons to the default layout?") {
-                pushUndo()
-                controls = defaultLayout()
-                invalidate()
-            }
+            2 -> chooseReset()
             3 -> {
                 if (undo.isNotEmpty()) {
                     val s = undo.removeAt(undo.size - 1)
@@ -817,13 +963,47 @@ class KeyboardOverlayView(
                 saveLayout()
                 exitEdit()
             }
-            6 -> {
-                pushUndo()
-                val c = Ctl("k" + System.currentTimeMillis(), T_KEY, "?", PadAction.A, 0.5f, 0.45f, 1f, 1f)
-                controls.add(c)
-                showCustomize(c)
-            }
+            6 -> chooseAdd()
         }
+    }
+
+    private fun chooseReset() {
+        val items = arrayOf("Clear all buttons", "Load the sample layout")
+        AlertDialog.Builder(context)
+            .setTitle("Reset layout")
+            .setItems(items) { _, which ->
+                pushUndo()
+                controls = if (which == 0) defaultLayout() else sampleLayout()
+                invalidate()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun chooseAdd() {
+        val items = arrayOf("Button (key or mouse button)", "Move joystick (WASD)", "Look pad")
+        AlertDialog.Builder(context)
+            .setTitle("Add")
+            .setItems(items) { _, which ->
+                pushUndo()
+                val id = "k" + System.currentTimeMillis()
+                val c = when (which) {
+                    1 -> Ctl(id, T_STICK, "WASD", null, 0.2f, 0.7f, 2.2f, 2.2f)
+                    2 -> Ctl(id, T_LOOK, "look2", null, 0.8f, 0.4f, 2.0f, 2.0f)
+                    else -> Ctl(id, T_KEY, "?", PadAction.A, 0.5f, 0.45f, 1f, 1f)
+                }
+                controls.add(c)
+                invalidate()
+                if (which == 0) showCustomize(c)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun scroll(v: View): ScrollView {
+        val sv = ScrollView(context)
+        sv.addView(v)
+        return sv
     }
 
     private fun confirm(message: String, onYes: () -> Unit) {
@@ -873,17 +1053,66 @@ class KeyboardOverlayView(
         addSlider(box, "Look sensitivity %", 30, 300, lookPct) { lookPct = it }
         AlertDialog.Builder(context)
             .setTitle("Settings")
-            .setView(box)
+            .setView(scroll(box))
             .setPositiveButton("Done", null)
             .setOnDismissListener { saveSettings() }
             .show()
     }
 
+    private fun pickKey(onPick: (KeyDef) -> Unit) {
+        val box = newBox()
+        val search = EditText(context)
+        search.hint = "Search: F, Shift, Mouse 1, Space..."
+        search.setSingleLine()
+        box.addView(search)
+        val list = ListView(context)
+        list.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            (resources.displayMetrics.heightPixels * 0.4f).toInt(),
+        )
+        box.addView(list)
+        val shown = ArrayList<KeyDef>()
+        val adapter = ArrayAdapter(context, android.R.layout.simple_list_item_1, ArrayList<String>())
+        fun refill(q: String) {
+            shown.clear()
+            val ql = q.trim().lowercase()
+            for (k in KEYDEFS) {
+                if (ql.isEmpty() || k.label.lowercase().contains(ql) || k.group.lowercase().contains(ql)) shown.add(k)
+            }
+            adapter.clear()
+            for (k in shown) adapter.add(k.group + "  -  " + k.label)
+            adapter.notifyDataSetChanged()
+        }
+        refill("")
+        list.adapter = adapter
+        search.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) {
+                refill(s?.toString() ?: "")
+            }
+
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        })
+        val dlg = AlertDialog.Builder(context)
+            .setTitle("Choose key or mouse button")
+            .setView(box)
+            .setNegativeButton("Cancel", null)
+            .create()
+        list.setOnItemClickListener { _, _, pos, _ ->
+            if (pos in shown.indices) onPick(shown[pos])
+            dlg.dismiss()
+        }
+        dlg.show()
+    }
+
     private fun showCustomize(c: Ctl) {
         val box = newBox()
         val isKey = c.type == T_KEY
+        var pickedKey = c.key
         var labelEdit: EditText? = null
         var spinner: Spinner? = null
+        var aimBox: CheckBox? = null
         val choices: List<PadAction?> = listOf<PadAction?>(null) + PadAction.values().toList()
         if (isKey) {
             val lt = TextView(context)
@@ -895,8 +1124,13 @@ class KeyboardOverlayView(
             le.setSingleLine()
             box.addView(le)
             labelEdit = le
+
+            val kb = Button(context)
+            kb.text = if (pickedKey.isEmpty()) "Choose key or mouse button" else "Key: " + keyLabel(pickedKey)
+            box.addView(kb)
+
             val at = TextView(context)
-            at.text = "Xbox button"
+            at.text = "Xbox button sent to the game"
             box.addView(at)
             val sp = Spinner(context)
             val names = choices.map { if (it == null) "None" else actionName(it) }
@@ -904,22 +1138,45 @@ class KeyboardOverlayView(
             sp.setSelection(max(0, choices.indexOf(c.action)))
             box.addView(sp)
             spinner = sp
+
+            kb.setOnClickListener {
+                pickKey { def ->
+                    pickedKey = def.id
+                    kb.text = "Key: " + def.label
+                    le.setText(def.abbr)
+                    sp.setSelection(max(0, choices.indexOf(def.emu)))
+                }
+            }
+
+            val cb = CheckBox(context)
+            cb.text = "Look/aim while held (drag on this button)"
+            cb.isChecked = c.aim
+            box.addView(cb)
+            aimBox = cb
         }
         var newSize = (c.w * 100f).toInt().coerceIn(30, 300)
         addSlider(box, "Size %", 30, 300, newSize) { newSize = it }
+        var newSens = c.sens.coerceIn(20, 400)
+        if (c.type == T_KEY || c.type == T_LOOK) {
+            addSlider(box, "Look sensitivity %", 20, 400, newSens) { newSens = it }
+        }
 
-        val le = labelEdit
-        val sp = spinner
+        val leOut = labelEdit
+        val spOut = spinner
+        val cbOut = aimBox
         AlertDialog.Builder(context)
             .setTitle("Edit button")
-            .setView(box)
+            .setView(scroll(box))
             .setPositiveButton("OK") { _, _ ->
                 pushUndo()
-                if (le != null) {
-                    val s = le.text.toString().trim()
+                if (leOut != null) {
+                    val s = leOut.text.toString().trim()
                     if (s.isNotEmpty()) c.label = s.take(8)
                 }
-                if (sp != null) c.action = choices[sp.selectedItemPosition]
+                if (spOut != null) c.action = choices[spOut.selectedItemPosition]
+                if (isKey) c.key = pickedKey
+                if (cbOut != null) c.aim = cbOut.isChecked
+                c.sens = newSens
                 val target = newSize / 100f
                 if (c.w > 0f) {
                     val factor = target / c.w
